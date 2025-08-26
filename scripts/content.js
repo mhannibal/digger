@@ -1,28 +1,27 @@
 // content.js
 (() => {
-
   const SELECTOR = 'div[data-message-author-role="user"][data-message-id]';
   let pageKey = `${location.origin}${location.pathname}`;
-   const sidebarId = 'cpb-sidebar';
+  const sidebarId = 'cpb-sidebar';
+  const minimapId = 'cpb-minimap';
   const resizeHandleId = 'cpb-resize-handle';
   let sidebarWidth = 360; // Default width
+  let minimapWidth = 80; // Default minimap width
 
-   // Function to find a link by href containing specific string
-    function findLinkByHref(searchString) {
-      // Method 1: Using querySelector with attribute contains selector
-      const link = document.querySelector(`#history aside a[href*="${searchString}"]`);
-      return link;
-    }
-function getChatTitle() {
-  const link = findLinkByHref(pageKey);
-  if (link) {
-    // Get the text content from the span inside the link
-    const titleSpan = link.querySelector('span[dir="auto"]');
-    return titleSpan ? titleSpan.textContent.trim() : 'Untitled Chat';
+  // Function to find a link by href containing specific string
+  function findLinkByHref(searchString) {
+    const link = document.querySelector(`#history aside a[href*="${searchString}"]`);
+    return link;
   }
-  return 'Current Chat';
-}
 
+  function getChatTitle() {
+    const link = findLinkByHref(pageKey);
+    if (link) {
+      const titleSpan = link.querySelector('span[dir="auto"]');
+      return titleSpan ? titleSpan.textContent.trim() : 'Untitled Chat';
+    }
+    return 'Current Chat';
+  }
 
   // Watch for URL changes
   let currentUrl = location.href;
@@ -31,31 +30,26 @@ function getChatTitle() {
       currentUrl = location.href;
       pageKey = `${location.origin}${location.pathname}`;
       
-      // Clear known messages map for new page
       known.clear();
-      
-      // Clear sidebar and reload for new page
       refreshBookmarksList();
+      refreshMinimap();
       
-      // Collect prompts for new page after a delay
       setTimeout(async () => {
         await collectAndSetAllPrompts();
-        await refreshBookmarksList();
+        refreshBookmarksList();
+        refreshMinimap();
       }, 1000);
       
       console.log(`Page changed to: ${pageKey}`);
     }
   }
 
-  // Check for URL changes every 500ms
   setInterval(detectUrlChange, 500);
-
-  // Also listen for popstate events (back/forward navigation)
   window.addEventListener('popstate', () => {
     setTimeout(detectUrlChange, 100);
   });
 
-  // Create and inject DOM sidebar directly
+  // Create and inject bookmarks sidebar (without tabs)
   function injectSidebar() {
     if (document.getElementById(sidebarId)) return;
 
@@ -64,7 +58,7 @@ function getChatTitle() {
     sidebar.style.cssText = `
       position: fixed;
       top: 0;
-      right: 0;
+      right: ${minimapWidth + 10}px;
       width: ${sidebarWidth}px;
       height: 100vh;
       z-index: 2147483647;
@@ -77,8 +71,11 @@ function getChatTitle() {
       border-left: 1px solid #374151;
       min-width: 250px;
       max-width: 600px;
+      display: flex;
+      flex-direction: column;
     `;
-  const chatTitle = getChatTitle();
+
+    const chatTitle = getChatTitle();
 
     // Create resize handle
     const resizeHandle = document.createElement('div');
@@ -95,17 +92,17 @@ function getChatTitle() {
     `;
     resizeHandle.title = 'Drag to resize';
 
-    // Create sidebar content
+    // Create sidebar content (bookmarks only)
     sidebar.innerHTML = `
-      <div style="padding: 16px; border-bottom: 1px solid #374151;">
-        <h3 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">ChatGPT Prompts</h3>
+      <div style="padding: 16px; border-bottom: 1px solid #374151; flex-shrink: 0;">
+        <h3 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">Prompt Bookmarks</h3>
         <div style="font-size: 11px; color: #9ca3af; margin-bottom: 12px; word-break: break-all;">
-        </div>
-        <div style="display: flex; gap: 8px;">
-     ${chatTitle}
+          ${chatTitle}
         </div>
       </div>
-      <div id="bookmarks-container" style="padding: 8px;"></div>
+      
+      <!-- Bookmarks Content -->
+      <div id="bookmarks-content" style="flex: 1; overflow-y: auto; padding: 8px;"></div>
     `;
 
     sidebar.appendChild(resizeHandle);
@@ -114,10 +111,43 @@ function getChatTitle() {
     // Add resize functionality
     setupResizeHandle(resizeHandle, sidebar);
 
- 
-
-    // Initial load of bookmarks
+    // Initial load
     refreshBookmarksList();
+  }
+
+  // Create and inject minimap (separate from sidebar)
+  function injectMinimap() {
+    if (document.getElementById(minimapId)) return;
+
+    const minimap = document.createElement('div');
+    minimap.id = minimapId;
+    minimap.style.cssText = `
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: ${minimapWidth}px;
+      height: 100vh;
+      z-index: 2147483646;
+      background: #1f2937;
+      border-left: 1px solid #374151;
+      overflow: hidden;
+    `;
+
+    // Create minimap content container
+    const minimapContent = document.createElement('div');
+    minimapContent.id = 'minimap-content';
+    minimapContent.style.cssText = `
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: #374151;
+    `;
+
+    minimap.appendChild(minimapContent);
+    document.documentElement.appendChild(minimap);
+
+    // Initial minimap load
+    refreshMinimap();
   }
 
   // Setup resize handle functionality
@@ -131,7 +161,6 @@ function getChatTitle() {
       startX = e.clientX;
       startWidth = parseInt(window.getComputedStyle(sidebar).width, 10);
       
-      // Add visual feedback
       handle.style.background = 'rgba(59, 130, 246, 0.5)';
       document.body.style.cursor = 'ew-resize';
       document.body.style.userSelect = 'none';
@@ -148,8 +177,8 @@ function getChatTitle() {
       sidebar.style.width = `${newWidth}px`;
       sidebarWidth = newWidth;
       
-      // Update floating button position
-      updateFloatingButtonPosition();
+      // Update sidebar position to account for minimap
+      sidebar.style.right = `${minimapWidth + 10}px`;
     });
 
     document.addEventListener('mouseup', () => {
@@ -160,24 +189,14 @@ function getChatTitle() {
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       
-      // Save width to storage
       chrome.storage.local.set({ sidebarWidth: sidebarWidth });
     });
 
-    // Load saved width
     chrome.storage.local.get({ sidebarWidth: 360 }, (result) => {
       sidebarWidth = result.sidebarWidth;
       sidebar.style.width = `${sidebarWidth}px`;
-      updateFloatingButtonPosition();
+      sidebar.style.right = `${minimapWidth + 10}px`;
     });
-  }
-
-  // Update floating button position based on sidebar width
-  function updateFloatingButtonPosition() {
-    const btn = document.getElementById('cpb-floating-add-btn');
-    if (btn) {
-      btn.style.right = `${sidebarWidth + 20}px`;
-    }
   }
 
   // Add sanitization function
@@ -191,17 +210,10 @@ function getChatTitle() {
     return div.innerHTML;
   }
 
-  // Refresh the bookmarks list in sidebar
+  // Refresh the bookmarks list
   async function refreshBookmarksList() {
-    const container = document.getElementById('bookmarks-container');
+    const container = document.getElementById('bookmarks-content');
     if (!container) return;
-
-    // Update page indicator in header
-    const pageIndicator = document.querySelector('#cpb-sidebar h3 + div');
-    if (pageIndicator) {
-    const chatTitle = getChatTitle();
-    pageIndicator.textContent = chatTitle;
-    }
 
     const bookmarks = await getAllBookmarks();
     
@@ -217,18 +229,15 @@ function getChatTitle() {
         background: #374151;
         margin-bottom: 8px;
         padding: 12px;
-         border-radius: 6px;
+        border-radius: 6px;
         border-left: 3px solid #3b82f6;
-        cursor: handle;
+        cursor: pointer;
         transition: background 0.2s;
       " data-bookmark-id="${bookmark.id}" class="bookmark-item">
         <div style="font-size: 12px; color: #9ca3af; margin-bottom: 4px;">
           ${new Date(bookmark.ts).toLocaleString()}
         </div>
         <div style="line-height: 1.4; margin-bottom: 8px; word-wrap: break-word;">${sanitizeText(bookmark.preview)}</div>
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-       
-        </div>
       </div>
     `).join('');
 
@@ -239,8 +248,6 @@ function getChatTitle() {
         scrollToMessage(bookmarks[index].id);
       });
     });
-
-    
 
     // Hover effects
     container.querySelectorAll('.bookmark-item').forEach(item => {
@@ -253,7 +260,141 @@ function getChatTitle() {
     });
   }
 
-  injectSidebar();
+  // Refresh the minimap (fixed scaling)
+  function refreshMinimap() {
+    const container = document.getElementById('minimap-content');
+    if (!container) return;
+
+    // Clear existing content
+    container.innerHTML = '';
+
+    // Build minimap blocks
+    const messages = document.querySelectorAll('[data-message-id]');
+    if (messages.length === 0) {
+      container.innerHTML = '<div style="text-align: center; color: #9ca3af; padding: 20px 5px; font-size: 10px; line-height: 1.2;">No messages</div>';
+      return;
+    }
+
+    // Calculate total height of all messages (for proportional scaling)
+    let totalMessageHeight = 0;
+    messages.forEach(msg => totalMessageHeight += msg.offsetHeight);
+
+    const minimapHeight = container.offsetHeight; // Use actual minimap container height
+
+    messages.forEach((msg, index) => {
+      const role = msg.getAttribute("data-message-author-role");
+      const messageId = msg.getAttribute("data-message-id");
+      
+      // Proportional height based on message content
+      const proportion = msg.offsetHeight / totalMessageHeight;
+      const blockHeight = Math.max(proportion * minimapHeight, 4); // min 4px for visibility
+
+      const block = document.createElement('div');
+      block.style.cssText = `
+        width: 100%;
+        height: ${blockHeight}px;
+        background: ${role === 'user' ? '#3b82f6' : '#10b981'};
+        margin-bottom: 1px;
+        cursor: pointer;
+        transition: opacity 0.2s;
+        opacity: 0.8;
+      `;
+      block.dataset.messageId = messageId;
+      block.title = role === 'user' ? 'User message' : 'Assistant message';
+
+      // Scroll to message on click
+      block.addEventListener('click', () => {
+        const messageElem = document.querySelector(`[data-message-id="${messageId}"]`);
+        if (messageElem) {
+          messageElem.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      });
+
+      // Hover effects
+      block.addEventListener('mouseenter', () => {
+        block.style.opacity = '1';
+        block.style.transform = 'scaleX(1.2)';
+      });
+      block.addEventListener('mouseleave', () => {
+        block.style.opacity = '0.8';
+        block.style.transform = 'scaleX(1)';
+      });
+
+      container.appendChild(block);
+    });
+
+    // Add viewport indicator with correct scaling
+    addViewportIndicator();
+  }
+
+  // Add viewport indicator to minimap (fixed scaling)
+  function addViewportIndicator() {
+    const container = document.getElementById('minimap-content');
+    if (!container) return;
+
+    // Remove existing indicator
+    const existingIndicator = container.querySelector('.viewport-indicator');
+    if (existingIndicator) {
+      existingIndicator.remove();
+    }
+
+    // Calculate total content height
+    const body = document.body;
+    const html = document.documentElement;
+    const totalContentHeight = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight);
+    
+    const viewportHeight = window.innerHeight;
+    const scrollTop = window.scrollY;
+    const minimapHeight = container.offsetHeight;
+    
+    // Scale to minimap container height (not viewport height)
+    const indicatorTop = (scrollTop / totalContentHeight) * minimapHeight;
+    const indicatorHeight = (viewportHeight / totalContentHeight) * minimapHeight;
+
+    const indicator = document.createElement('div');
+    indicator.className = 'viewport-indicator';
+    indicator.style.cssText = `
+      position: absolute;
+      top: ${indicatorTop}px;
+      left: 0;
+      width: 100%;
+      height: ${indicatorHeight}px;
+      background: rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      pointer-events: none;
+      z-index: 10;
+    `;
+
+    container.appendChild(indicator);
+  }
+
+  // Update minimap on scroll
+  function updateMinimapOnScroll() {
+    addViewportIndicator();
+    
+    // Highlight current messages
+    const messages = document.querySelectorAll('[data-message-id]');
+    const blocks = document.querySelectorAll('#minimap-content [data-message-id]');
+
+    messages.forEach((msg, i) => {
+      const rect = msg.getBoundingClientRect();
+      if (blocks[i]) {
+        if (rect.top < window.innerHeight / 2 && rect.bottom > window.innerHeight / 2) {
+          blocks[i].style.border = '1px solid #fbbf24';
+          blocks[i].style.opacity = '1';
+        } else {
+          blocks[i].style.border = 'none';
+          blocks[i].style.opacity = '0.8';
+        }
+      }
+    });
+  }
+
+  // Add scroll listener for minimap
+  window.addEventListener('scroll', updateMinimapOnScroll);
+  window.addEventListener('resize', () => {
+    setTimeout(refreshMinimap, 100);
+  });
 
   // Utility selectors
   function getUserMessageEls() {
@@ -305,13 +446,11 @@ function getChatTitle() {
         ts: Date.now() 
       };
       allPrompts.push(item);
-     }
+    }
     
-    // Set all prompts for this page (replace existing)
     await setAllBookmarks(allPrompts);
     console.log(`Collected ${allPrompts.length} prompts for page: ${pageKey}`);
     
-    // Update the known map
     known.clear();
     userMessages.forEach(el => {
       const id = el.getAttribute('data-message-id');
@@ -319,95 +458,6 @@ function getChatTitle() {
     });
     
     return allPrompts;
-  }
-
-  // Modified indexExisting to handle incremental updates
-  async function indexExisting() {
-    const userMessages = getUserMessageEls();
-    const existingBookmarks = await getAllBookmarks();
-    const existingIds = new Set(existingBookmarks.map(b => b.id));
-    let hasNewMessages = false;
-    
-    for (const el of userMessages) {
-      const id = el.getAttribute('data-message-id');
-      if (!id) continue;
-      
-      // Check if this is a new message
-      if (!known.has(id) && !existingIds.has(id)) {
-        const preview = getPreviewFromEl(el);
-        const item = { id, preview, ts: Date.now() };
-        
-        // Add to existing bookmarks
-        existingBookmarks.unshift(item);
-        hasNewMessages = true;
-      }
-      
-      known.set(id, el);
-    }
-    
-    if (hasNewMessages) {
-      // Remove duplicates and save
-      const uniqueBookmarks = ensureUnique(existingBookmarks);
-      await setAllBookmarks(uniqueBookmarks);
-      refreshBookmarksList();
-    }
-  }
-
-  // Initial scan - collect ALL existing prompts
-  setTimeout(async () => {
-    await collectAndSetAllPrompts();
-    await refreshBookmarksList();
-  }, 200);
-
-  // Watch for DOM changes (new messages only)
-  const mo = new MutationObserver(() => {
-    clearTimeout(mo.timeout);
-    mo.timeout = setTimeout(indexExisting, 500);
-  });
-  mo.observe(document.documentElement || document.body, { 
-    childList: true, 
-    subtree: true 
-  });
-
-  // Periodic check as fallback
-  setInterval(async () => {
-    const currentCount = getUserMessageEls().length;
-    if (currentCount !== indexExisting.lastCount) {
-      indexExisting.lastCount = currentCount;
-      await indexExisting();
-    }
-  }, 3000);
-
-  // Manual add button - add specific message
-  async function addBookmarkForEl(el) {
-    if (!el) return { ok: false, error: 'No element' };
-    const id = el.getAttribute('data-message-id');
-    if (!id) return { ok: false, error: 'No data-message-id' };
-
-    const preview = getPreviewFromEl(el);
-    const item = { id, preview, ts: Date.now() };
-    const list = await getAllBookmarks();
-    
-    // Check if already exists
-    if (list.some(b => b.id === id)) {
-      return { ok: false, error: 'Already bookmarked' };
-    }
-    
-    const next = [item, ...list];
-    await setAllBookmarks(next);
-    return { ok: true, item };
-  }
-
-  async function removeBookmark(id) {
-    const list = await getAllBookmarks();
-    const next = list.filter((b) => b.id !== id);
-    await setAllBookmarks(next);
-    return { ok: true };
-  }
-
-  async function clearBookmarks() {
-    await setAllBookmarks([]);
-    return { ok: true };
   }
 
   function scrollToMessage(id) {
@@ -432,91 +482,29 @@ function getChatTitle() {
 
   // Keep an index of known message elements
   const known = new Map();
-  
-  function indexExisting() {
-    const userMessages = getUserMessageEls();
-    let newBookmarksAdded = false;
-    
-    for (const el of userMessages) {
-      const id = el.getAttribute('data-message-id');
-      if (!id) continue;
-      
-      // Auto-bookmark new messages (including all existing ones on first load)
-      if (!known.has(id)) {
-        addBookmarkForEl(el).then(() => {
-          // Only refresh once after all new bookmarks are processed
-          if (!newBookmarksAdded) {
-            newBookmarksAdded = true;
-            setTimeout(() => refreshBookmarksList(), 200);
-          }
-        });
-      }
-      known.set(id, el);
-    }
-  }
 
-  // Initial scan on page load - with a delay to ensure DOM is fully loaded
-  setTimeout(() => {
-    indexExisting();
-  }, 1000);
+  // Initial scan
+  setTimeout(async () => {
+    await collectAndSetAllPrompts();
+    refreshBookmarksList();
+    refreshMinimap();
+  }, 200);
 
-  // Watch for DOM changes (new messages)
-  const observer = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
-      mutation.addedNodes.forEach((node) => {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          // Check if it's a user message or contains user messages
-          if (node.matches && node.matches(SELECTOR)) {
-            setTimeout(indexExisting, 100);
-          } else if (node.querySelector && node.querySelector(SELECTOR)) {
-            setTimeout(indexExisting, 100);
-          }
-        }
-      });
-    });
+  // Watch for DOM changes
+  const mo = new MutationObserver(() => {
+    clearTimeout(mo.timeout);
+    mo.timeout = setTimeout(async () => {
+      await collectAndSetAllPrompts();
+      refreshBookmarksList();
+      refreshMinimap();
+    }, 500);
+  });
+  mo.observe(document.documentElement || document.body, { 
+    childList: true, 
+    subtree: true 
   });
 
-  // Watch the main chat container for new messages
-  setTimeout(() => {
-    const chatContainer = document.querySelector('main') || document.body;  
-    observer.observe(chatContainer, {
-      childList: true,
-      subtree: true
-    });
-  }, 500);
-
-  // Periodic check as fallback (every 3 seconds)
-  setInterval(() => {
-    const currentCount = getUserMessageEls().length;
-    if (currentCount !== indexExisting.lastCount) {
-      indexExisting.lastCount = currentCount;
-      indexExisting();
-    }
-  }, 3000);
-
-  // Get element closest to viewport center
-  function getElClosestToViewportCenter() {
-    const centerY = window.scrollY + window.innerHeight / 2;
-    const centerX = window.scrollX + window.innerWidth / 2;
-    const els = getUserMessageEls();
-    if (!els.length) return null;
-
-    let best = null;
-    let bestDist = Infinity;
-    for (const el of els) {
-      const r = el.getBoundingClientRect();
-      const cx = r.left + window.scrollX + r.width / 2;
-      const cy = r.top + window.scrollY + r.height / 2;
-      const dx = cx - centerX;
-      const dy = cy - centerY;
-      const dist = Math.hypot(dx, dy);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = el;
-      }
-    }
-    return best;
-  }
-
-   
+  // Initialize both components
+  injectSidebar();
+  injectMinimap();
 })();

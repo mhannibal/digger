@@ -23,6 +23,8 @@
             "js": [
                 "scripts/content.js"
             ],
+            "css": ["scripts/minimap.css"],
+
             "run_at": "document_idle"
         }
     ]
