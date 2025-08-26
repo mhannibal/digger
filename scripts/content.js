@@ -260,7 +260,119 @@
     });
   }
 
-  // Refresh the minimap (fixed scaling)
+  // Enhanced viewport indicator with better visibility and drag functionality
+  function addViewportIndicator() {
+    const container = document.getElementById('minimap-content');
+    if (!container) return;
+
+    // Remove existing indicator
+    const existingIndicator = container.querySelector('.viewport-indicator');
+    if (existingIndicator) {
+      existingIndicator.remove();
+    }
+
+    // Calculate total content height
+    const body = document.body;
+    const html = document.documentElement;
+    const totalContentHeight = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight);
+    
+    const viewportHeight = window.innerHeight;
+    const scrollTop = window.scrollY;
+    const minimapHeight = container.offsetHeight;
+    
+    // Scale to minimap container height
+    const indicatorTop = (scrollTop / totalContentHeight) * minimapHeight;
+    const indicatorHeight = Math.max((viewportHeight / totalContentHeight) * minimapHeight, 20); // min 20px for visibility
+
+    const indicator = document.createElement('div');
+    indicator.className = 'viewport-indicator';
+    indicator.style.cssText = `
+      position: absolute;
+      top: ${indicatorTop}px;
+      left: 0;
+      width: 100%;
+      height: ${indicatorHeight}px;
+      background: rgba(255, 235, 59, 0.3);
+      border: 2px solid #fbbf24;
+      box-shadow: 0 0 10px rgba(255, 235, 59, 0.5);
+      cursor: grab;
+      z-index: 15;
+      transition: all 0.2s ease;
+    `;
+
+    // Add drag functionality
+    let isDragging = false;
+    let startY = 0;
+    let startScrollTop = 0;
+
+    indicator.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      startY = e.clientY;
+      startScrollTop = window.scrollY;
+      indicator.style.cursor = 'grabbing';
+      indicator.style.background = 'rgba(255, 235, 59, 0.5)';
+      e.preventDefault();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      
+      const deltaY = e.clientY - startY;
+      const scrollRatio = deltaY / minimapHeight;
+      const newScrollTop = startScrollTop + (scrollRatio * totalContentHeight);
+      
+      window.scrollTo(0, Math.max(0, Math.min(newScrollTop, totalContentHeight - viewportHeight)));
+    });
+
+    document.addEventListener('mouseup', () => {
+      if (isDragging) {
+        isDragging = false;
+        indicator.style.cursor = 'grab';
+        indicator.style.background = 'rgba(255, 235, 59, 0.3)';
+      }
+    });
+
+    // Hover effects
+    indicator.addEventListener('mouseenter', () => {
+      indicator.style.background = 'rgba(255, 235, 59, 0.4)';
+      indicator.style.borderColor = '#f59e0b';
+    });
+
+    indicator.addEventListener('mouseleave', () => {
+      if (!isDragging) {
+        indicator.style.background = 'rgba(255, 235, 59, 0.3)';
+        indicator.style.borderColor = '#fbbf24';
+      }
+    });
+
+    container.appendChild(indicator);
+  }
+
+  // Add click-to-scroll functionality to minimap
+  function addMinimapClickHandler() {
+    const container = document.getElementById('minimap-content');
+    if (!container) return;
+
+    container.addEventListener('click', (e) => {
+      // Don't trigger if clicking on a message block or viewport indicator
+      if (e.target.dataset.messageId || e.target.classList.contains('viewport-indicator')) {
+        return;
+      }
+
+      const rect = container.getBoundingClientRect();
+      const clickY = e.clientY - rect.top;
+      const clickRatio = clickY / container.offsetHeight;
+      
+      const body = document.body;
+      const html = document.documentElement;
+      const totalContentHeight = Math.max(body.scrollHeight, body.offsetHeight, html.clientHeight, html.scrollHeight, html.offsetHeight);
+      
+      const targetScrollTop = clickRatio * totalContentHeight;
+      window.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+    });
+  }
+
+  // Updated refreshMinimap to include click handler
   function refreshMinimap() {
     const container = document.getElementById('minimap-content');
     if (!container) return;
@@ -279,7 +391,7 @@
     let totalMessageHeight = 0;
     messages.forEach(msg => totalMessageHeight += msg.offsetHeight);
 
-    const minimapHeight = container.offsetHeight; // Use actual minimap container height
+    const minimapHeight = container.offsetHeight;
 
     messages.forEach((msg, index) => {
       const role = msg.getAttribute("data-message-author-role");
@@ -287,7 +399,7 @@
       
       // Proportional height based on message content
       const proportion = msg.offsetHeight / totalMessageHeight;
-      const blockHeight = Math.max(proportion * minimapHeight, 4); // min 4px for visibility
+      const blockHeight = Math.max(proportion * minimapHeight, 4);
 
       const block = document.createElement('div');
       block.style.cssText = `
@@ -296,35 +408,39 @@
         background: ${role === 'user' ? '#3b82f6' : '#10b981'};
         margin-bottom: 1px;
         cursor: pointer;
-        transition: opacity 0.2s;
+        transition: all 0.2s;
         opacity: 0.8;
       `;
       block.dataset.messageId = messageId;
-      block.title = role === 'user' ? 'User message' : 'Assistant message';
+      block.title = `${role === 'user' ? 'User' : 'Assistant'} message - Click to scroll`;
 
       // Scroll to message on click
-      block.addEventListener('click', () => {
+      block.addEventListener('click', (e) => {
+        e.stopPropagation(); // Prevent minimap click handler
         const messageElem = document.querySelector(`[data-message-id="${messageId}"]`);
         if (messageElem) {
           messageElem.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       });
 
-      // Hover effects
+      // Enhanced hover effects
       block.addEventListener('mouseenter', () => {
         block.style.opacity = '1';
         block.style.transform = 'scaleX(1.2)';
+        block.style.boxShadow = '0 0 5px rgba(255, 255, 255, 0.3)';
       });
       block.addEventListener('mouseleave', () => {
         block.style.opacity = '0.8';
         block.style.transform = 'scaleX(1)';
+        block.style.boxShadow = 'none';
       });
 
       container.appendChild(block);
     });
 
-    // Add viewport indicator with correct scaling
+    // Add viewport indicator and click handler
     addViewportIndicator();
+    addMinimapClickHandler();
   }
 
   // Add viewport indicator to minimap (fixed scaling)
