@@ -1,10 +1,28 @@
 // content.js
 (() => {
+
   const SELECTOR = 'div[data-message-author-role="user"][data-message-id]';
   let pageKey = `${location.origin}${location.pathname}`;
-  const sidebarId = 'cpb-sidebar';
+   const sidebarId = 'cpb-sidebar';
   const resizeHandleId = 'cpb-resize-handle';
   let sidebarWidth = 360; // Default width
+
+   // Function to find a link by href containing specific string
+    function findLinkByHref(searchString) {
+      // Method 1: Using querySelector with attribute contains selector
+      const link = document.querySelector(`#history aside a[href*="${searchString}"]`);
+      return link;
+    }
+function getChatTitle() {
+  const link = findLinkByHref(pageKey);
+  if (link) {
+    // Get the text content from the span inside the link
+    const titleSpan = link.querySelector('span[dir="auto"]');
+    return titleSpan ? titleSpan.textContent.trim() : 'Untitled Chat';
+  }
+  return 'Current Chat';
+}
+
 
   // Watch for URL changes
   let currentUrl = location.href;
@@ -60,6 +78,7 @@
       min-width: 250px;
       max-width: 600px;
     `;
+  const chatTitle = getChatTitle();
 
     // Create resize handle
     const resizeHandle = document.createElement('div');
@@ -81,27 +100,9 @@
       <div style="padding: 16px; border-bottom: 1px solid #374151;">
         <h3 style="margin: 0 0 8px 0; font-size: 16px; font-weight: 600;">ChatGPT Prompts</h3>
         <div style="font-size: 11px; color: #9ca3af; margin-bottom: 12px; word-break: break-all;">
-          ${pageKey.split('/').pop() || 'Current Page'}
         </div>
         <div style="display: flex; gap: 8px;">
-          <button id="add-bookmark-btn" style="
-            background: #3b82f6;
-            color: white;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 12px;
-          ">Add Current</button>
-          <button id="clear-bookmarks-btn" style="
-            background: #ef4444;
-            color: white;
-            border: none;
-            padding: 6px 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 12px;
-          ">Clear All</button>
+     ${chatTitle}
         </div>
       </div>
       <div id="bookmarks-container" style="padding: 8px;"></div>
@@ -113,17 +114,7 @@
     // Add resize functionality
     setupResizeHandle(resizeHandle, sidebar);
 
-    // Add event listeners
-    document.getElementById('add-bookmark-btn').addEventListener('click', async () => {
-      const el = getElClosestToViewportCenter() || getUserMessageEls().slice(-1)[0];
-      await addBookmarkForEl(el);
-      await refreshBookmarksList();
-    });
-
-    document.getElementById('clear-bookmarks-btn').addEventListener('click', async () => {
-      await clearBookmarks();
-      await refreshBookmarksList();
-    });
+ 
 
     // Initial load of bookmarks
     refreshBookmarksList();
@@ -189,6 +180,17 @@
     }
   }
 
+  // Add sanitization function
+  function sanitizeText(text) {
+    if (!text || typeof text !== 'string') {
+      return '';
+    }
+    
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
   // Refresh the bookmarks list in sidebar
   async function refreshBookmarksList() {
     const container = document.getElementById('bookmarks-container');
@@ -197,7 +199,8 @@
     // Update page indicator in header
     const pageIndicator = document.querySelector('#cpb-sidebar h3 + div');
     if (pageIndicator) {
-      pageIndicator.textContent = pageKey.split('/').pop() || 'Current Page';
+    const chatTitle = getChatTitle();
+    pageIndicator.textContent = chatTitle;
     }
 
     const bookmarks = await getAllBookmarks();
@@ -208,38 +211,23 @@
     }
 
     container.innerHTML = bookmarks.map((bookmark, index) => `
-      <div style="
+      <div 
+      class="scroll-to-btn"
+      style="
         background: #374151;
         margin-bottom: 8px;
         padding: 12px;
-        border-radius: 6px;
+         border-radius: 6px;
         border-left: 3px solid #3b82f6;
-        cursor: pointer;
+        cursor: handle;
         transition: background 0.2s;
       " data-bookmark-id="${bookmark.id}" class="bookmark-item">
         <div style="font-size: 12px; color: #9ca3af; margin-bottom: 4px;">
           ${new Date(bookmark.ts).toLocaleString()}
         </div>
-        <div style="line-height: 1.4; margin-bottom: 8px; word-wrap: break-word;">${bookmark.preview}</div>
+        <div style="line-height: 1.4; margin-bottom: 8px; word-wrap: break-word;">${sanitizeText(bookmark.preview)}</div>
         <div style="display: flex; justify-content: space-between; align-items: center;">
-          <button class="scroll-to-btn" style="
-            background: #10b981;
-            color: white;
-            border: none;
-            padding: 4px 8px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 11px;
-          ">Go to</button>
-          <button class="remove-btn" style="
-            background: #ef4444;
-            color: white;
-            border: none;
-            padding: 4px 8px;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 11px;
-          ">Remove</button>
+       
         </div>
       </div>
     `).join('');
@@ -252,13 +240,7 @@
       });
     });
 
-    container.querySelectorAll('.remove-btn').forEach((btn, index) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await removeBookmark(bookmarks[index].id);
-        await refreshBookmarksList();
-      });
-    });
+    
 
     // Hover effects
     container.querySelectorAll('.bookmark-item').forEach(item => {
@@ -279,8 +261,12 @@
   }
 
   function getPreviewFromEl(el) {
-    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    return text.slice(0, 120) + (text.length > 120 ? '…' : '');
+    const fullText = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    const shortPreview = fullText.slice(0, 30) + (fullText.length > 5 ? '...' : '');
+    return {
+      short: shortPreview,
+      full: fullText
+    };
   }
 
   // Storage helpers (namespaced by pageKey)
@@ -311,10 +297,15 @@
       const id = el.getAttribute('data-message-id');
       if (!id) continue;
       
-      const preview = getPreviewFromEl(el);
-      const item = { id, preview, ts: Date.now() };
+      const textData = getPreviewFromEl(el);
+      const item = { 
+        id, 
+        preview: textData.short, 
+        fullText: textData.full,
+        ts: Date.now() 
+      };
       allPrompts.push(item);
-    }
+     }
     
     // Set all prompts for this page (replace existing)
     await setAllBookmarks(allPrompts);
@@ -366,7 +357,7 @@
   setTimeout(async () => {
     await collectAndSetAllPrompts();
     await refreshBookmarksList();
-  }, 1000);
+  }, 200);
 
   // Watch for DOM changes (new messages only)
   const mo = new MutationObserver(() => {
@@ -460,7 +451,6 @@
           }
         });
       }
-      
       known.set(id, el);
     }
   }
@@ -528,42 +518,5 @@
     return best;
   }
 
-  // Optional: floating add button
-  function createFloatingAddButton() {
-    const id = 'cpb-floating-add-btn';
-    if (document.getElementById(id)) return;
-    const btn = document.createElement('button');
-    btn.id = id;
-    btn.textContent = '+';
-    btn.title = 'Add bookmark (nearest message)';
-    btn.style.cssText = `
-      position: fixed;
-      right: ${sidebarWidth + 20}px;
-      bottom: 20px;
-      z-index: 2147483647;
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      border: none;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.12);
-      font-size: 24px;
-      cursor: pointer;
-      background: #1f2937;
-      color: #fff;
-      transition: right 0.2s ease;
-    `;
-
-    btn.addEventListener('click', async () => {
-      const el = getElClosestToViewportCenter() || getUserMessageEls().slice(-1)[0];
-      await addBookmarkForEl(el);
-      await refreshBookmarksList();
-      // Visual feedback
-      btn.textContent = '✓';
-      setTimeout(() => btn.textContent = '+', 900);
-    });
-
-    document.documentElement.appendChild(btn);
-  }
-
-  createFloatingAddButton();
+   
 })();
